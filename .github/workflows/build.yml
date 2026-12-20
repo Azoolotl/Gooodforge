@@ -49,19 +49,19 @@ jobs:
           sed -n '1,200p' "$ROOT/build.gradle"
           cat "$ROOT/gradle.properties"
 
-      - name: Inspect compatibility helpers and boss config
+      - name: Inspect compatibility classes
         shell: bash
         run: |
           set -euo pipefail
           ROOT="$(cat /tmp/gooodforge-root.txt)"
-          echo "=== Config classes ==="
-          find "$ROOT/src/main/java" -type f -iname '*config*.java' -print
-          while IFS= read -r file; do
+          for file in \
+            "$ROOT/src/main/java/dev/azoolotl/godforged/entity/boss/ForgemasterEntity.java" \
+            "$ROOT/src/main/java/dev/azoolotl/godforged/client/ClientCompat.java" \
+            "$ROOT/src/main/java/dev/azoolotl/godforged/client/GodForgedClient.java" \
+            "$ROOT/src/main/java/dev/azoolotl/godforged/client/boss/ForgemasterModel.java"; do
             echo "===== $file ====="
-            sed -n '1,260p' "$file"
-          done < <(find "$ROOT/src/main/java" -type f -iname '*config*.java' | sort)
-          echo "=== Compat.java ==="
-          sed -n '1,180p' "$ROOT/src/main/java/dev/azoolotl/godforged/util/Compat.java"
+            sed -n '1,100p' "$file"
+          done
 
       - name: Apply Minecraft 1.21.11 API compatibility fixes
         shell: bash
@@ -70,16 +70,37 @@ jobs:
           ROOT="$(cat /tmp/gooodforge-root.txt)"
           JAVA_DIR="$ROOT/src/main/java"
 
-          # Entity#getPos was renamed to Entity#getEntityPos in 1.21.11 Yarn.
+          # Entity#getPos was renamed to Entity#getEntityPos in 1.21.11.
           find "$JAVA_DIR" -type f -name '*.java' -print0 | xargs -0 perl -pi -e 's/\bgetPos\(\)/getEntityPos()/g'
 
-          # Do not shadow Entity#setFlag; this is a private boss-state helper.
+          # HitResult retains getPos(); restore these typed call sites after the Entity rename.
+          perl -pi -e 's/\bh\.getEntityPos\(\)/h.getPos()/g' "$JAVA_DIR/dev/azoolotl/godforged/entity/Targeting.java"
+          perl -pi -e 's/\bhit\.getEntityPos\(\)/hit.getPos()/g; s/\bceiling\.getEntityPos\(\)/ceiling.getPos()/g' "$JAVA_DIR/dev/azoolotl/godforged/ability/AzureVoidAbilities.java" "$JAVA_DIR/dev/azoolotl/godforged/ability/CataclysmAbilities.java"
+
+          # Avoid shadowing Entity#setFlag, which is protected in this version.
           perl -pi -e 's/\bsetFlag\(/setBossFlag(/g' "$JAVA_DIR/dev/azoolotl/godforged/entity/boss/ForgemasterEntity.java"
 
-          # Permission levels are now represented by PermissionPredicate.
-          perl -pi -e 's/source\.hasPermissionLevel\(2\)/source.getPermissions().hasPermission(new net.minecraft.command.permission.Permission.Level(net.minecraft.command.permission.PermissionLevel.fromLevel(2)))/g' "$JAVA_DIR/dev/azoolotl/godforged/util/Compat.java"
+          # Use the explicit Config class; this also avoids a stale/wrong Config import.
+          perl -pi -e 's/\bConfig\./dev.azoolotl.godforged.data.Config./g' "$JAVA_DIR/dev/azoolotl/godforged/entity/boss/ForgemasterEntity.java"
 
-          echo "Applied baseline 1.21.11 API compatibility substitutions."
+          # Entity#velocityModified was renamed to velocityDirty.
+          perl -pi -e 's/\bvelocityModified\b/velocityDirty/g' "$JAVA_DIR/dev/azoolotl/godforged/util/Compat.java"
+
+          # ModelPart now uses origin terminology instead of pivot terminology.
+          MODEL="$JAVA_DIR/dev/azoolotl/godforged/client/boss/ForgemasterModel.java"
+          perl -pi -e 's/ModelTransform\.pivot\(/ModelTransform.origin(/g; s/\.setPivot\(/.setOrigin(/g; s/\bpivotX\b/originX/g; s/\bpivotY\b/originY/g; s/\bpivotZ\b/originZ/g' "$MODEL"
+
+          # 1.21.11 replaced PositionedSoundInstance.master(...) with ui(...).
+          perl -pi -e 's/PositionedSoundInstance\.master\(/PositionedSoundInstance.ui(/g' "$JAVA_DIR/dev/azoolotl/godforged/client/GodForgedClient.java"
+
+          # Gliding is a PlayerEntity operation, not a LivingEntity operation.
+          CLIENT_COMPAT="$JAVA_DIR/dev/azoolotl/godforged/client/ClientCompat.java"
+          if ! grep -q 'import net.minecraft.entity.player.PlayerEntity;' "$CLIENT_COMPAT"; then
+            sed -i '/^import net.minecraft.entity.LivingEntity;$/a import net.minecraft.entity.player.PlayerEntity;' "$CLIENT_COMPAT"
+          fi
+          perl -pi -e 's/if \(on\) e\.startGliding\(\);/if (on) { if (e instanceof PlayerEntity player) player.startGliding(); }/' "$CLIENT_COMPAT"
+
+          echo "Applied compatibility patches."
 
       - name: Compile uploaded source project
         shell: bash
