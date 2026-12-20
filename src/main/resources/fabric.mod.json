@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "gooodforge",
+  "version": "${version}",
+  "name": "Gooodforge",
+  "description": "Gooodforge Fabric mod.",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "com.azoolotl.gooodforge.Gooodforge"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "~1.21.11",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}
