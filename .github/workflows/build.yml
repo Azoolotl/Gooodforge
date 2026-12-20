@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   build:
-    name: Inspect and compile uploaded Gooodforge source
+    name: Patch and compile uploaded Gooodforge source
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
@@ -27,7 +27,7 @@ jobs:
         with:
           gradle-version: "9.9.4"
 
-      - name: Extract and inspect uploaded source
+      - name: Extract uploaded source
         shell: bash
         run: |
           set -euo pipefail
@@ -36,18 +36,8 @@ jobs:
             echo "::error::No source ZIP found in repository"
             exit 1
           fi
-          echo "Using source archive: $ZIP_FILE"
           mkdir -p /tmp/gooodforge-source
           unzip -q "$ZIP_FILE" -d /tmp/gooodforge-source
-          echo "=== Archive file listing ==="
-          find /tmp/gooodforge-source -maxdepth 5 -type f | sort | head -250
-          echo "=== Gradle build files ==="
-          find /tmp/gooodforge-source -type f \( -name 'build.gradle' -o -name 'build.gradle.kts' -o -name 'settings.gradle' -o -name 'settings.gradle.kts' -o -name 'gradle.properties' \) -print
-          while IFS= read -r file; do
-            echo
-            echo "===== $file ====="
-            sed -n '1,240p' "$file"
-          done < <(find /tmp/gooodforge-source -type f \( -name 'build.gradle' -o -name 'build.gradle.kts' -o -name 'settings.gradle' -o -name 'settings.gradle.kts' -o -name 'gradle.properties' \) | sort)
           ROOT="$(find /tmp/gooodforge-source -type f \( -name 'build.gradle' -o -name 'build.gradle.kts' \) -print -quit | xargs -r dirname)"
           if [ -z "$ROOT" ]; then
             echo "::error::No Gradle build file found inside uploaded ZIP"
@@ -55,6 +45,41 @@ jobs:
           fi
           echo "$ROOT" > /tmp/gooodforge-root.txt
           echo "Detected source project root: $ROOT"
+          echo "=== Uploaded Gradle config ==="
+          sed -n '1,200p' "$ROOT/build.gradle"
+          cat "$ROOT/gradle.properties"
+
+      - name: Inspect compatibility helpers and boss config
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROOT="$(cat /tmp/gooodforge-root.txt)"
+          echo "=== Config classes ==="
+          find "$ROOT/src/main/java" -type f -iname '*config*.java' -print
+          while IFS= read -r file; do
+            echo "===== $file ====="
+            sed -n '1,260p' "$file"
+          done < <(find "$ROOT/src/main/java" -type f -iname '*config*.java' | sort)
+          echo "=== Compat.java ==="
+          sed -n '1,180p' "$ROOT/src/main/java/dev/azoolotl/godforged/util/Compat.java"
+
+      - name: Apply Minecraft 1.21.11 API compatibility fixes
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROOT="$(cat /tmp/gooodforge-root.txt)"
+          JAVA_DIR="$ROOT/src/main/java"
+
+          # Entity#getPos was renamed to Entity#getEntityPos in 1.21.11 Yarn.
+          find "$JAVA_DIR" -type f -name '*.java' -print0 | xargs -0 perl -pi -e 's/\bgetPos\(\)/getEntityPos()/g'
+
+          # Do not shadow Entity#setFlag; this is a private boss-state helper.
+          perl -pi -e 's/\bsetFlag\(/setBossFlag(/g' "$JAVA_DIR/dev/azoolotl/godforged/entity/boss/ForgemasterEntity.java"
+
+          # Permission levels are now represented by PermissionPredicate.
+          perl -pi -e 's/source\.hasPermissionLevel\(2\)/source.getPermissions().hasPermission(new net.minecraft.command.permission.Permission.Level(net.minecraft.command.permission.PermissionLevel.fromLevel(2)))/g' "$JAVA_DIR/dev/azoolotl/godforged/util/Compat.java"
+
+          echo "Applied baseline 1.21.11 API compatibility substitutions."
 
       - name: Compile uploaded source project
         shell: bash
