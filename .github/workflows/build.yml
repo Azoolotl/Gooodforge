@@ -83,6 +83,9 @@ jobs:
           # Use the explicit Config class; this also avoids a stale/wrong Config import.
           perl -pi -e 's/\bConfig\./dev.azoolotl.godforged.data.Config./g' "$JAVA_DIR/dev/azoolotl/godforged/entity/boss/ForgemasterEntity.java"
 
+          # Command permission APIs now use PermissionPredicate.
+          perl -pi -e 's/source\.hasPermissionLevel\(2\)/source.getPermissions().hasPermission(new net.minecraft.command.permission.Permission.Level(net.minecraft.command.permission.PermissionLevel.fromLevel(2)))/g' "$JAVA_DIR/dev/azoolotl/godforged/util/Compat.java"
+
           # Entity#velocityModified was renamed to velocityDirty.
           perl -pi -e 's/\bvelocityModified\b/velocityDirty/g' "$JAVA_DIR/dev/azoolotl/godforged/util/Compat.java"
 
@@ -95,10 +98,19 @@ jobs:
 
           # Gliding is a PlayerEntity operation, not a LivingEntity operation.
           CLIENT_COMPAT="$JAVA_DIR/dev/azoolotl/godforged/client/ClientCompat.java"
-          if ! grep -q 'import net.minecraft.entity.player.PlayerEntity;' "$CLIENT_COMPAT"; then
-            sed -i '/^import net.minecraft.entity.LivingEntity;$/a import net.minecraft.entity.player.PlayerEntity;' "$CLIENT_COMPAT"
-          fi
-          perl -pi -e 's/if \(on\) e\.startGliding\(\);/if (on) { if (e instanceof PlayerEntity player) player.startGliding(); }/' "$CLIENT_COMPAT"
+          python3 - "$CLIENT_COMPAT" <<'PY'
+          import sys
+          path = sys.argv[1]
+          with open(path, encoding="utf-8") as f:
+              source = f.read()
+          player_import = "import net.minecraft.entity.player.PlayerEntity;"
+          if player_import not in source:
+              first_line_end = source.find("\n")
+              source = source[:first_line_end + 1] + "\n" + player_import + "\n" + source[first_line_end + 1:]
+          source = source.replace("if (on) e.startGliding();", "if (on) { if (e instanceof PlayerEntity player) player.startGliding(); }")
+          with open(path, "w", encoding="utf-8") as f:
+              f.write(source)
+          PY
 
           echo "Applied compatibility patches."
 
