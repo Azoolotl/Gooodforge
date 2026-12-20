@@ -1,42 +1,17 @@
 # Gooodforge
 
-A Fabric mod project scaffold configured for **Minecraft 1.21.11** and **Java 21**.
+Fabric mod source/build project for Minecraft 1.21.11 and Java 21.
 
-The repository was initially empty. This commit adds the Gradle/Fabric build configuration and a tiny initializer so the project can be built immediately. Replace the placeholder initializer with the actual Gooodforge source when you are ready.
+The uploaded source archive is kept in the repository and the GitHub Actions workflow extracts it, applies the currently defined 1.21.11 compatibility edits, and runs the source project's Gradle build. The production JAR is uploaded as the `Gooodforge-Fabric-JAR` workflow artifact when the build succeeds.
 
-## Build requirements
+## Build configuration
 
-- JDK 21
-- Gradle 9.9.4 (the GitHub Actions workflow provisions this automatically)
+- Minecraft: 1.21.11
+- Java: 21
+- Fabric Loader: 0.20.1
+- Fabric Loom: 1.20.2
+- Gradle on CI: 9.9.4
 
-## Build the mod
+Open the repository's Actions tab, select the latest **Build Gooodforge** run, and download `Gooodforge-Fabric-JAR` from its Artifacts section after a successful run.
 
-From the repository root, run:
-
-```bash
-gradle build
-```
-
-On Windows, run:
-
-```powershell
-gradle build
-```
-
-The production/remapped mod JAR is written to `build/libs/`. Use the JAR without the `-dev` suffix.
-
-## Automatic GitHub build
-
-Every push, pull request, or manual workflow run triggers the **Build Gooodforge** workflow. Open the repository's **Actions** tab, select the latest successful run, and download the **Gooodforge-Fabric-JAR** artifact.
-
-## Where to put the source
-
-- Java source: `src/main/java/`
-- Fabric metadata and other resources: `src/main/resources/`
-- Mixin configuration (if the mod uses mixins): `src/main/resources/`
-
-The current entrypoint is `com.azoolotl.gooodforge.Gooodforge`, declared in `fabric.mod.json`. Keep that class or update the entrypoint metadata to match the real source.
-
-## Build versions
-
-Versions are centralized in `gradle.properties`. Update them there when changing Minecraft, Loader, Yarn mappings, Fabric API, Loom, or the mod version.
+The CI workflow extracts the uploaded ZIP into a temporary directory; it does not build the placeholder scaffold in `src/main/java`.
