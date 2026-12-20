@@ -10,11 +10,10 @@ permissions:
 
 jobs:
   build:
-    name: Compile Fabric mod
+    name: Inspect and compile uploaded Gooodforge source
     runs-on: ubuntu-latest
-
     steps:
-      - name: Check out source
+      - name: Check out repository
         uses: actions/checkout@v6
 
       - name: Set up Java 21
@@ -23,21 +22,56 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Set up Gradle 9.9.4
+      - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: "9.9.4"
 
-      - name: Build remapped mod JAR
-        run: gradle build --no-daemon
+      - name: Extract and inspect uploaded source
+        shell: bash
+        run: |
+          set -euo pipefail
+          ZIP_FILE="$(find . -type f -name '*.zip' -print -quit)"
+          if [ -z "$ZIP_FILE" ]; then
+            echo "::error::No source ZIP found in repository"
+            exit 1
+          fi
+          echo "Using source archive: $ZIP_FILE"
+          mkdir -p /tmp/gooodforge-source
+          unzip -q "$ZIP_FILE" -d /tmp/gooodforge-source
+          echo "=== Archive file listing ==="
+          find /tmp/gooodforge-source -maxdepth 5 -type f | sort | head -250
+          echo "=== Gradle build files ==="
+          find /tmp/gooodforge-source -type f \( -name 'build.gradle' -o -name 'build.gradle.kts' -o -name 'settings.gradle' -o -name 'settings.gradle.kts' -o -name 'gradle.properties' \) -print
+          while IFS= read -r file; do
+            echo
+            echo "===== $file ====="
+            sed -n '1,240p' "$file"
+          done < <(find /tmp/gooodforge-source -type f \( -name 'build.gradle' -o -name 'build.gradle.kts' -o -name 'settings.gradle' -o -name 'settings.gradle.kts' -o -name 'gradle.properties' \) | sort)
+          ROOT="$(find /tmp/gooodforge-source -type f \( -name 'build.gradle' -o -name 'build.gradle.kts' \) -print -quit | xargs -r dirname)"
+          if [ -z "$ROOT" ]; then
+            echo "::error::No Gradle build file found inside uploaded ZIP"
+            exit 1
+          fi
+          echo "$ROOT" > /tmp/gooodforge-root.txt
+          echo "Detected source project root: $ROOT"
+
+      - name: Compile uploaded source project
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROOT="$(cat /tmp/gooodforge-root.txt)"
+          cd "$ROOT"
+          gradle build --no-daemon --stacktrace
 
       - name: Upload production JAR
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: Gooodforge-Fabric-JAR
           path: |
-            build/libs/*.jar
-            !build/libs/*-dev.jar
-            !build/libs/*-sources.jar
+            /tmp/gooodforge-source/**/build/libs/*.jar
+            !/tmp/gooodforge-source/**/build/libs/*-dev.jar
+            !/tmp/gooodforge-source/**/build/libs/*-sources.jar
           if-no-files-found: error
           retention-days: 14
